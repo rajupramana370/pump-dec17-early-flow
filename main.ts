@@ -145,7 +145,13 @@ await runBot({
       const stalled = age >= 900 && gain < 0.08;
       const tooOld = age >= 2_400;
       const endgame = elapsed >= 46_000;
-      if (takeProfit || trailingStop || stopLoss || stalled || tooOld || endgame) {
+      // Distribution: cumulative sell volume overtaking buy volume after we
+      // entered means the early wave is exiting into late buyers. Leave too,
+      // unless the position is already deep in profit and trailing handles it.
+      const track = tracks.get(mint);
+      const distributing =
+        age >= 60 && gain < 0.2 && track !== undefined && track.sellVolume > track.buyVolume;
+      if (takeProfit || trailingStop || stopLoss || stalled || tooOld || endgame || distributing) {
         if (orders.length < state.hello.caps.max_orders_per_batch) {
           orders.push({
             side: 'sell',
@@ -218,6 +224,13 @@ await runBot({
         free -= candidate.stake + txFee;
         openSlots -= 1;
         buysThisBatch += 1;
+      }
+    }
+
+    // Bound memory on a busy window: forget stale curves we never traded.
+    if (tracks.size > 4_000) {
+      for (const [mint, track] of tracks) {
+        if (!held.has(mint) && batch.slot - track.lastTradeSlot > 6_000) tracks.delete(mint);
       }
     }
 
